@@ -1,0 +1,9 @@
+{
+  "skills": {
+    "pci-k8s-runbooks": {
+      "tier": "guarded",
+      "version": "1.0.0",
+      "description": "PCI-DSS v4.0 Kubernetes operations runbooks reference skill"
+    }
+  }
+}

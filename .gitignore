@@ -1,0 +1,13 @@
+# Build output & deps
+node_modules/
+dist/
+__pycache__/
+*.pyc
+
+# Generated / local-only
+installed-skills/
+.dev-secrets
+*.log
+
+# OS
+.DS_Store

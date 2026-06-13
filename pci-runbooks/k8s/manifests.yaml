@@ -1,0 +1,179 @@
+# PCI-K8s Runbooks viewer — deployed using the hardening practices it documents.
+# Note: the runbook viewer is informational (no cardholder data) so it lives in
+# its own OUT-OF-SCOPE namespace, isolated from any CDE. It still applies the
+# `restricted` Pod Security Standard, a default-deny NetworkPolicy, non-root +
+# read-only-rootfs containers, resource limits, and a PodDisruptionBudget — i.e.
+# Runbooks 2 and 6 applied to itself.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pci-runbooks
+  labels:
+    pci.scope: oos
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: runbooks
+  namespace: pci-runbooks
+automountServiceAccountToken: false
+---
+# nginx config: unprivileged (port 8080), security headers, /healthz endpoint.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: runbooks-nginx
+  namespace: pci-runbooks
+data:
+  default.conf: |
+    server {
+      listen       8080;
+      server_name  _;
+      root   /usr/share/nginx/html;
+      index  index.html;
+
+      # Hardening headers (Runbook 6 — protect public-facing app, PCI 6.4.1)
+      add_header X-Content-Type-Options "nosniff" always;
+      add_header X-Frame-Options "DENY" always;
+      add_header Referrer-Policy "no-referrer" always;
+      add_header Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'" always;
+      server_tokens off;
+
+      location = /healthz { default_type text/plain; return 200 "ok\n"; }
+
+      location / {
+        try_files $uri $uri/ =404;
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: runbooks
+  namespace: pci-runbooks
+  labels: { app: runbooks }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: runbooks }
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels: { app: runbooks }
+    spec:
+      serviceAccountName: runbooks
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile: { type: RuntimeDefault }
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app: runbooks }
+      containers:
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:1.27-alpine
+          ports:
+            - { name: http, containerPort: 8080 }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 25m, memory: 32Mi }
+            limits:   { cpu: 200m, memory: 96Mi }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          volumeMounts:
+            - { name: site-root,   mountPath: /usr/share/nginx/html }
+            - { name: site-assets, mountPath: /usr/share/nginx/html/assets }
+            - { name: nginx-conf,  mountPath: /etc/nginx/conf.d }
+            - { name: tmp,         mountPath: /tmp }
+            - { name: cache,       mountPath: /var/cache/nginx }
+            - { name: run,         mountPath: /var/run }
+      volumes:
+        - { name: site-root,   configMap: { name: runbooks-site-root } }
+        - { name: site-assets, configMap: { name: runbooks-site-assets } }
+        - { name: nginx-conf,  configMap: { name: runbooks-nginx } }
+        - { name: tmp,         emptyDir: {} }
+        - { name: cache,       emptyDir: {} }
+        - { name: run,         emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: runbooks
+  namespace: pci-runbooks
+  labels: { app: runbooks }
+spec:
+  type: LoadBalancer
+  selector: { app: runbooks }
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: runbooks
+  namespace: pci-runbooks
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: runbooks }
+---
+# Default-deny, then allow only DNS egress and HTTP ingress to the site.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: pci-runbooks
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: pci-runbooks
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-http-in
+  namespace: pci-runbooks
+spec:
+  podSelector:
+    matchLabels: { app: runbooks }
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - { protocol: TCP, port: 8080 }

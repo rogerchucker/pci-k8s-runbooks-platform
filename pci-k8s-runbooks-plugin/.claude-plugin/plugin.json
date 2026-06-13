@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schemastore.org/claude-code-plugin-manifest.json",
+  "name": "pci-k8s-runbooks",
+  "displayName": "PCI-DSS Kubernetes Runbooks",
+  "version": "1.0.0",
+  "description": "Authoritative reference skill for operating Kubernetes under PCI DSS v4.0 for a simple/tokenized e-commerce platform. Maps operational questions (CDE segmentation, secrets/encryption, RBAC, image supply chain, pod security, audit logging, patching, backup/DR, incident response, continuous compliance) to PCI requirements and the relevant runbook.",
+  "author": {
+    "name": "rajarshic",
+    "email": "rajarshic@gmail.com"
+  },
+  "license": "MIT",
+  "keywords": ["pci-dss", "kubernetes", "compliance", "security", "runbooks", "e-commerce", "sre"]
+}

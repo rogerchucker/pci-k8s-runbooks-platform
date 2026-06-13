@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "pci-k8s",
+  "description": "Marketplace hosting the PCI-DSS Kubernetes operations runbooks skill.",
+  "owner": {
+    "name": "rajarshic",
+    "email": "rajarshic@gmail.com"
+  },
+  "plugins": [
+    {
+      "name": "pci-k8s-runbooks",
+      "source": "./",
+      "description": "PCI-DSS v4.0 Kubernetes operations runbooks as an on-demand reference skill.",
+      "version": "1.0.0",
+      "license": "MIT",
+      "keywords": ["pci-dss", "kubernetes", "compliance", "security"]
+    }
+  ]
+}
